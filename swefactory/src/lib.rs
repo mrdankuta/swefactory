@@ -23,7 +23,7 @@ pub struct Cli {
     json: bool,
 
     #[command(subcommand)]
-    command: Commands,
+    command: Option<Commands>,
 }
 
 /// Project files `factory status` treats as project presence.
@@ -7343,6 +7343,21 @@ pub fn run_init(
         dest.join(".agents/skills")
     };
     seed_project_local(&mut ins, stack, cmd, &skill_root, global_skills);
+
+    // First-run state: a fresh project must answer `status` and pass the
+    // doctor `state-dirs` check straight after init. An empty ledger is
+    // created only when absent — an existing ledger is never touched.
+    {
+        let state = dispatch_state_dir();
+        if std::fs::create_dir_all(&state).is_ok() {
+            let ledger = ledger_path(&state);
+            if !ledger.exists() && std::fs::write(&ledger, "{\"attempts\":[]}\n").is_ok() {
+                ins.installed
+                    .push("factory/.state/dispatch.json".to_string());
+                ins.say("install: factory/.state/dispatch.json (empty dispatch ledger)");
+            }
+        }
+    }
 
     // Report what detection found (explicit stacks need no explanation).
     let mut detected_from: Option<String> = None;
@@ -20083,13 +20098,118 @@ pub fn cmd_release_abandon(json: bool) -> i32 {
     0
 }
 
+/// Parse argv with one-line subcommand summaries in the top-level help
+/// (the full text stays under `factory <cmd> --help`).
+fn parse_cli() -> Cli {
+    use clap::{CommandFactory, FromArgMatches};
+    let cmd = Cli::command().mut_subcommands(|sc| {
+        let full = sc.get_about().map(|a| a.to_string()).unwrap_or_default();
+        let mut first = full
+            .split(". ")
+            .next()
+            .unwrap_or("")
+            .trim_end_matches('.')
+            .trim()
+            .to_string();
+        if first.len() > 100 {
+            // Still long: cut at the first parenthesis or colon past the lead words.
+            if let Some(i) = first
+                .char_indices()
+                .skip(24)
+                .find(|(_, c)| matches!(c, '(' | ':'))
+                .map(|(i, _)| i)
+            {
+                first = first[..i].trim().trim_end_matches(',').to_string();
+            }
+        }
+        if first.len() < full.trim_end_matches('.').len() {
+            sc.about(first).long_about(full)
+        } else {
+            sc
+        }
+    });
+    let mut matches = cmd.get_matches();
+    Cli::from_arg_matches_mut(&mut matches).unwrap_or_else(|e| e.exit())
+}
+
+/// `factory` with no subcommand: a calm, read-only "start here" screen
+/// naming the one next step for this directory. Never fails, never writes.
+pub fn cmd_home(json: bool) -> i32 {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let initialized = STATUS_PROJECT_FILES.iter().any(|f| cwd.join(f).exists());
+    let has_ledger = ledger_path(&dispatch_state_dir()).is_file();
+    let (next, why) = if !initialized {
+        (
+            "factory init",
+            "this directory has no factory project files yet",
+        )
+    } else if !has_ledger {
+        (
+            "factory doctor --fix",
+            "the project is seeded but its state directory is missing",
+        )
+    } else {
+        (
+            "factory ui",
+            "open the board; `factory status` gives the same picture in the terminal",
+        )
+    };
+    let core = [
+        ("init", "seed the factory into this project"),
+        ("doctor", "check every prerequisite and say how to fix it"),
+        ("ui", "the board in your browser (localhost only)"),
+        ("status", "one-screen health of the factory"),
+        (
+            "dispatch once",
+            "run one ticket through implement, verify, review",
+        ),
+        (
+            "release / land",
+            "build a train of accepted tickets, then land it (human only)",
+        ),
+    ];
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "initialized": initialized,
+                "next": next,
+                "why": why,
+                "core_commands": core.iter().map(|(c, d)| serde_json::json!({"command": c, "about": d})).collect::<Vec<_>>(),
+            })
+        );
+        return 0;
+    }
+    println!(
+        "factory {} \u{2014} issues in, reviewed code out",
+        env!("CARGO_PKG_VERSION")
+    );
+    println!();
+    println!("Next step: {next}");
+    println!("  ({why})");
+    println!();
+    println!("Core commands:");
+    for (c, d) in core {
+        println!("  factory {c:<15} {d}");
+    }
+    println!();
+    println!(
+        "Everything else: factory --help    Details for one command: factory <command> --help"
+    );
+    0
+}
+
 /// CLI entry: parse args and dispatch to the command functions below.
 /// The binary (`main.rs`) is a thin `exit(run())` wrapper so future Axum
 /// handlers can call the same functions in-process.
 pub fn run() -> i32 {
-    let cli = Cli::parse();
+    let cli = parse_cli();
+    let Some(command) = cli.command else {
+        return cmd_home(cli.json);
+    };
 
-    match cli.command {
+    match command {
         Commands::Version => {
             print!("{}", version_text(cli.json));
             0

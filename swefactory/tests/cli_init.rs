@@ -1107,3 +1107,50 @@ fn init_never_clobbers_customized_agent_templates() {
     // Restore for the shared XDG dir, then done.
     fs::write(&reviewer, &shipped).unwrap();
 }
+
+// First-run experience: a freshly initialised project answers `status`
+// (no "cannot read ledger" dead end) and init never touches a real ledger.
+#[test]
+fn fresh_init_leaves_status_working() {
+    let dir = scratch_dir("first-run");
+    let (_bin, path) = empty_path();
+    Command::cargo_bin("factory")
+        .unwrap()
+        .current_dir(&dir)
+        .env("PATH", &path)
+        .env_remove("FACTORY_STATE_DIR")
+        .arg("init")
+        .assert()
+        .success()
+        .stdout(predicates::str::contains("dispatch.json"));
+    assert!(dir.join("factory/.state/dispatch.json").is_file());
+    Command::cargo_bin("factory")
+        .unwrap()
+        .current_dir(&dir)
+        .env("PATH", &path)
+        .env_remove("FACTORY_STATE_DIR")
+        .arg("status")
+        .assert()
+        .success();
+}
+
+#[test]
+fn init_never_overwrites_an_existing_ledger() {
+    let dir = scratch_dir("keep-ledger");
+    let (_bin, path) = empty_path();
+    fs::create_dir_all(dir.join("factory/.state")).unwrap();
+    let ledger = r#"{"attempts":[]} "#;
+    fs::write(dir.join("factory/.state/dispatch.json"), ledger).unwrap();
+    Command::cargo_bin("factory")
+        .unwrap()
+        .current_dir(&dir)
+        .env("PATH", &path)
+        .env_remove("FACTORY_STATE_DIR")
+        .arg("init")
+        .assert()
+        .success();
+    assert_eq!(
+        fs::read_to_string(dir.join("factory/.state/dispatch.json")).unwrap(),
+        ledger
+    );
+}
