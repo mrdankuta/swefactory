@@ -531,8 +531,27 @@ fn land_refuses_red_train_head_before_any_mutation_naming_the_check() {
 fn land_dry_run_prints_full_plan_with_zero_state_changes() {
     let h = setup("dry-run");
     let train = cut_train(&h);
+    // #147: members must be real, merged branches (phantom ledger rows
+    // no longer count as shipped).
+    git_real(&h.repo, &["checkout", "-qb", "factory/T11-work"]);
+    fs::write(h.repo.join("w11.txt"), "eleven\n").unwrap();
+    git_real(&h.repo, &["add", "-A"]);
+    git_real(&h.repo, &["commit", "-qm", "feat(T11): work"]);
+    git_real(&h.repo, &["checkout", "-q", "dev"]);
     write_ledger(&h, &train, &[11]);
     write_view(&h, 11, "Demo widget", "Build the widget.", "OPEN");
+    land_cmd(&h, &["release", "merge", "11"]).assert().success();
+    // The merge staged a train worktree; this test asserts dry-run itself
+    // stages none, so start from a tree without one.
+    git_real(
+        &h.repo,
+        &[
+            "worktree",
+            "remove",
+            "--force",
+            h.state.join("train-worktree").to_str().unwrap(),
+        ],
+    );
 
     let before = snapshot_state(&h);
     land_cmd(&h, &["land", "--dry-run"])
@@ -721,4 +740,87 @@ fn land_guards_unchanged_by_resume_history() {
         .assert()
         .success()
         .stdout(predicates::str::contains("landed"));
+}
+
+// Ticket #147: land must refuse members whose branches never merged.
+// Train membership is not proof of shipment: ancestry of the member tip
+// in the train head is.
+#[test]
+fn land_refuses_member_whose_branch_never_merged() {
+    let h = setup("unmerged-member");
+    let train = cut_train(&h);
+    for (n, body) in [(11u64, "eleven\n"), (12u64, "twelve\n")] {
+        git_real(&h.repo, &["checkout", "-qb", &format!("factory/T{n}-work")]);
+        fs::write(h.repo.join(format!("w{n}.txt")), body).unwrap();
+        git_real(&h.repo, &["add", "-A"]);
+        git_real(&h.repo, &["commit", "-qm", &format!("feat(T{n}): work")]);
+        git_real(&h.repo, &["checkout", "-q", "dev"]);
+    }
+    write_ledger(&h, &train, &[11, 12]);
+    write_view(&h, 11, "Eleven", "Build eleven.", "OPEN");
+    write_view(&h, 12, "Twelve", "Build twelve.", "OPEN");
+    // Only #11 ever joins the train; #12 stays a listed-but-unmerged member.
+    land_cmd(&h, &["release", "merge", "11"]).assert().success();
+
+    for args in [&["land", "--dry-run"][..], &["land"][..]] {
+        land_cmd(&h, args)
+            .assert()
+            .failure()
+            .stderr(predicates::str::contains("#12"))
+            .stderr(predicates::str::contains("not merged"));
+    }
+    let gh = gh_log_text(&h);
+    assert!(
+        !gh.lines().any(|l| l.trim() == "close"),
+        "refused land must close nothing, got: {gh}"
+    );
+}
+
+#[test]
+fn land_refuses_member_dropped_after_merge() {
+    let h = setup("dropped-member");
+    let train = cut_train(&h);
+    git_real(&h.repo, &["checkout", "-qb", "factory/T11-work"]);
+    fs::write(h.repo.join("w11.txt"), "eleven\n").unwrap();
+    git_real(&h.repo, &["add", "-A"]);
+    git_real(&h.repo, &["commit", "-qm", "feat(T11): work"]);
+    git_real(&h.repo, &["checkout", "-q", "dev"]);
+    write_ledger(&h, &train, &[11]);
+    write_view(&h, 11, "Eleven", "Build eleven.", "OPEN");
+    land_cmd(&h, &["release", "merge", "11"]).assert().success();
+    // The member branch moves on after the merge (new unmerged work):
+    // its tip is no longer an ancestor of the train head.
+    git_real(&h.repo, &["checkout", "-q", "factory/T11-work"]);
+    fs::write(h.repo.join("w11b.txt"), "more\n").unwrap();
+    git_real(&h.repo, &["add", "-A"]);
+    git_real(&h.repo, &["commit", "-qm", "feat(T11): unmerged follow-up"]);
+    git_real(&h.repo, &["checkout", "-q", "dev"]);
+
+    land_cmd(&h, &["land", "--dry-run"])
+        .assert()
+        .failure()
+        .stderr(predicates::str::contains("#11"))
+        .stderr(predicates::str::contains("not merged"));
+}
+
+#[test]
+fn release_status_flags_unmerged_members() {
+    let h = setup("status-unmerged");
+    let train = cut_train(&h);
+    git_real(&h.repo, &["checkout", "-qb", "factory/T12-work"]);
+    fs::write(h.repo.join("w12.txt"), "twelve\n").unwrap();
+    git_real(&h.repo, &["add", "-A"]);
+    git_real(&h.repo, &["commit", "-qm", "feat(T12): work"]);
+    git_real(&h.repo, &["checkout", "-q", "dev"]);
+    write_ledger(&h, &train, &[12]);
+    land_cmd(&h, &["release", "status"])
+        .assert()
+        .success()
+        .stdout(predicates::str::contains("UNMERGED"))
+        .stdout(predicates::str::contains("#12"));
+    let out = land_cmd(&h, &["--json", "release", "status"])
+        .output()
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["unmerged"][0]["ticket"], 12);
 }

@@ -19522,36 +19522,42 @@ fn remove_train_worktree(state: &std::path::Path) {
 
 /// Latest recorded branch for a ticket: prefer an attempt already on this
 /// train, else the newest attempt with any branch.
-fn ticket_branch_for_merge(ledger: &DispatchLedger, ticket: u64, train: &str) -> Option<String> {
-    let mut best: Option<&DispatchAttempt> = None;
-    for a in &ledger.attempts {
-        if a.ticket != ticket || a.branch.is_empty() {
-            continue;
-        }
-        match best {
-            None => best = Some(a),
-            Some(b) if a.id > b.id => best = Some(a),
-            _ => {}
-        }
+/// Branch to merge for a ticket (ticket #148). The reviewed branch wins:
+/// the newest `review_done` attempt (preferring one already on this
+/// train), never merely the newest ledger row — a rework or recovery
+/// attempt on a fresh branch must not displace what the reviewer approved.
+/// Returns `(branch, reviewed)`; `reviewed == false` means no attempt
+/// reached `review_done` and the newest ledger branch is a fallback the
+/// caller must warn about.
+fn ticket_branch_resolution(
+    ledger: &DispatchLedger,
+    ticket: u64,
+    train: &str,
+) -> Option<(String, bool)> {
+    let newest = |pred: &dyn Fn(&DispatchAttempt) -> bool| -> Option<&DispatchAttempt> {
+        ledger
+            .attempts
+            .iter()
+            .filter(|a| a.ticket == ticket && !a.branch.is_empty() && pred(a))
+            .max_by_key(|a| a.id)
+    };
+    if let Some(a) = newest(&|a| a.status == "review_done" && a.train_branch == train)
+        .or_else(|| newest(&|a| a.status == "review_done"))
+    {
+        return Some((a.branch.clone(), true));
     }
-    best?;
-    let mut same: Option<&DispatchAttempt> = None;
-    for a in &ledger.attempts {
-        if a.ticket == ticket && a.train_branch == train && !a.branch.is_empty() {
-            match same {
-                None => same = Some(a),
-                Some(b) if a.id > b.id => same = Some(a),
-                _ => {}
-            }
-        }
-    }
-    let chosen = same.or(best)?;
-    if chosen.branch.is_empty() {
-        None
-    } else {
-        Some(chosen.branch.clone())
-    }
+    newest(&|a| a.train_branch == train)
+        .or_else(|| newest(&|_| true))
+        .map(|a| (a.branch.clone(), false))
 }
+
+fn ticket_branch_for_merge(ledger: &DispatchLedger, ticket: u64, train: &str) -> Option<String> {
+    ticket_branch_resolution(ledger, ticket, train).map(|(b, _)| b)
+}
+
+/// Dispatcher scratch files that must never ride a ticket branch into
+/// the train (ticket #148).
+const DISPATCHER_ARTIFACTS: [&str; 3] = ["HANDOFF.md", ".factory-brief.md", ".factory-prompt.md"];
 
 /// Merge a ticket branch into the train worktree with --no-ff --no-edit
 /// ONLY. On conflict the merge is aborted and Err is returned — nothing
@@ -19597,12 +19603,51 @@ fn do_train_merge(
             return Err(format!("release: {e}"));
         }
     }
+    strip_dispatcher_artifacts(&twt, &msg)?;
     let short = run_git(&["rev-parse", "--short", "HEAD"], Some(&twt))
         .ok()
         .filter(|o| o.status.success())
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         .unwrap_or_default();
     Ok(short)
+}
+
+/// Remove dispatcher artifacts the merge just introduced (present in HEAD,
+/// absent from the train's previous tip) and amend the merge commit to
+/// say so. Files already on the train before this merge are left alone.
+fn strip_dispatcher_artifacts(twt: &std::path::Path, msg: &str) -> Result<(), String> {
+    let mut stripped = Vec::new();
+    for path in DISPATCHER_ARTIFACTS {
+        let in_head = run_git(&["cat-file", "-e", &format!("HEAD:{path}")], Some(twt))
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        let in_prev = run_git(&["cat-file", "-e", &format!("HEAD^1:{path}")], Some(twt))
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        if in_head && !in_prev {
+            let rm = run_git(&["rm", "-q", "--", path], Some(twt))
+                .map_err(|e| format!("release: {e}"))?;
+            if !rm.status.success() {
+                return Err(format!(
+                    "release: could not strip {path} from the train merge"
+                ));
+            }
+            stripped.push(path);
+        }
+    }
+    if stripped.is_empty() {
+        return Ok(());
+    }
+    let full = format!(
+        "{msg}\n\nStripped dispatcher artifacts: {}",
+        stripped.join(", ")
+    );
+    let am = run_git(&["commit", "-q", "--amend", "-m", &full], Some(twt))
+        .map_err(|e| format!("release: {e}"))?;
+    if !am.status.success() {
+        return Err("release: could not record stripped dispatcher artifacts".to_string());
+    }
+    Ok(())
 }
 
 /// Newest merge of this ticket without a descendant Revert (a merge whose
@@ -19784,10 +19829,16 @@ pub fn cmd_release_status(json: bool) -> i32 {
     let ledger = load_ledger(&state);
     let members = member_branches(&ledger, &train.branch);
     let head = train_head(&train.branch);
+    // #147: warn (never change behavior) about listed-but-unshipped members.
+    let unmerged = unmerged_train_members(&ledger, &train.branch);
     if json {
+        let unmerged_json: Vec<serde_json::Value> = unmerged
+            .iter()
+            .map(|(t, b, why)| serde_json::json!({"ticket": t, "branch": b, "reason": why}))
+            .collect();
         println!(
             "{}",
-            serde_json::json!({"open": true, "train": train.branch, "base": train.base_commit, "status": train.status, "head": head, "members": members})
+            serde_json::json!({"open": true, "train": train.branch, "base": train.base_commit, "status": train.status, "head": head, "members": members, "unmerged": unmerged_json})
         );
     } else {
         println!(
@@ -19801,6 +19852,12 @@ pub fn cmd_release_status(json: bool) -> i32 {
         } else {
             for m in &members {
                 println!("{m}");
+            }
+        }
+        if !unmerged.is_empty() {
+            println!("--- UNMERGED members (land will refuse) ---");
+            for (t, b, why) in &unmerged {
+                println!("#{t} ({b}): {why}");
             }
         }
         println!("--- train head (CI-relevant) ---");
@@ -19827,10 +19884,15 @@ pub fn cmd_release_merge(json: bool, ticket_raw: &str) -> i32 {
         return 1;
     };
     let ledger = load_ledger(&state);
-    let Some(tbranch) = ticket_branch_for_merge(&ledger, ticket, &train.branch) else {
+    let Some((tbranch, reviewed)) = ticket_branch_resolution(&ledger, ticket, &train.branch) else {
         eprintln!("release: no recorded branch for ticket #{ticket}");
         return 1;
     };
+    if !reviewed {
+        eprintln!(
+            "release: WARNING no reviewed attempt recorded for #{ticket} — merging newest ledger branch {tbranch}; confirm it is the branch the reviewer approved"
+        );
+    }
     match do_train_merge(ticket, &tbranch, &train.branch, &state) {
         Ok(short) => {
             if json {
@@ -20458,6 +20520,45 @@ fn land_refusal() -> String {
         .to_string()
 }
 
+/// Members of `train` whose branch tip is not an ancestor of the train
+/// head (ticket #147). Train membership is not proof of shipment: only
+/// ancestry is, so merged-then-dropped/advanced members are caught too.
+/// A member branch that no longer resolves is unverifiable and reported.
+/// Returns `(ticket, branch, reason)` per unshipped member, ticket-sorted.
+fn unmerged_train_members(
+    ledger: &DispatchLedger,
+    train: &str,
+) -> Vec<(u64, String, &'static str)> {
+    let mut out = Vec::new();
+    for t in member_tickets(ledger, train) {
+        let Some(a) = train_member_attempt(ledger, t, train) else {
+            continue;
+        };
+        if a.branch.is_empty() {
+            continue;
+        }
+        if !branch_exists(&a.branch) {
+            out.push((t, a.branch, "branch not found"));
+        } else if !is_ancestor(&a.branch, train) {
+            out.push((t, a.branch, "not merged into the train head"));
+        }
+    }
+    out
+}
+
+/// Land refusal text naming every unshipped member (ticket #147).
+fn land_unmerged_refusal(target: &str, unmerged: &[(u64, String, &'static str)]) -> String {
+    let mut msg = format!(
+        "land: refusing {target} \u{2014} {} member(s) not merged into the train head:",
+        unmerged.len()
+    );
+    for (t, b, why) in unmerged {
+        msg.push_str(&format!("\n  #{t} ({b}): {why}"));
+    }
+    msg.push_str("\nmerge them with `factory release merge <ticket>` or drop them from the train, then re-run land");
+    msg
+}
+
 pub fn cmd_land(json: bool, dry_run: bool, train_opt: Option<String>) -> i32 {
     let state = dispatch_state_dir();
 
@@ -20512,6 +20613,24 @@ pub fn cmd_land(json: bool, dry_run: bool, train_opt: Option<String>) -> i32 {
         return 1;
     }
     let ledger = load_ledger(&state);
+    // #147: membership is not shipment — every member tip must already be
+    // an ancestor of the train head before anything is checked or closed.
+    let unmerged = unmerged_train_members(&ledger, &target);
+    if !unmerged.is_empty() {
+        let e = land_unmerged_refusal(&target, &unmerged);
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "train": target,
+                    "dry_run": dry_run,
+                    "steps": [{"step": "preflight", "status": "failed", "detail": e}],
+                })
+            );
+        }
+        eprintln!("{e}");
+        return 1;
+    }
     let tickets = member_tickets(&ledger, &target);
     let members = member_branches(&ledger, &target);
     let cleanup = cleanup_lines(&target, &members);
