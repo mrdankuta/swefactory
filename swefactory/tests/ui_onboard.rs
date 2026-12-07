@@ -258,8 +258,10 @@ fn handlers_serve_the_onboard_screen_through_the_router_code_path() {
 
     // GET /onboard: sections plus the decision forms.
     let (status, body) = rt.block_on(response_body_text(
-        rt.block_on(factory_lib::onboard_page_handler())
-            .into_response(),
+        rt.block_on(factory_lib::onboard_page_handler(axum::extract::Query(
+            Default::default(),
+        )))
+        .into_response(),
     ));
     assert_eq!(status, axum::http::StatusCode::OK);
     assert!(body.contains("data-onboard"));
@@ -313,4 +315,16 @@ fn handlers_serve_the_onboard_screen_through_the_router_code_path() {
     unsafe {
         std::env::remove_var("FACTORY_STATE_DIR");
     }
+}
+
+// The web front door must let a new user start from the page itself.
+#[test]
+fn empty_onboard_page_has_an_idea_form() {
+    let page = factory_lib::onboard_page_html(None);
+    assert!(page.contains("data-idea-form") && page.contains("action=\"/onboard/idea\""));
+    assert!(page.contains("name=\"idea\""), "idea textarea");
+    assert!(page.contains("data-onboard-empty"), "calm empty state kept");
+    // A draft in progress shows decisions, not the idea form.
+    assert!(!factory_lib::onboard_fragment_html(Some(&draft_fixture())).contains("data-idea-form"));
+    assert!(factory_lib::onboard_failed_notice_html().contains("factory onboard --plain"));
 }

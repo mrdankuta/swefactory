@@ -1960,3 +1960,15 @@ fn dispatch_once_persistent_terminal_dry_run_announces_remote() {
         "dry-run must write nothing"
     );
 }
+
+// First-run trap: a halted loop must say how to clear it.
+#[test]
+fn stopped_loop_names_the_resume_command() {
+    let h = setup("stop-hint");
+    fs::create_dir_all(&h.state).unwrap();
+    fs::write(h.state.join("STOP"), "").unwrap();
+    let mut cmd = dispatch_cmd(&h, &["dispatch", "once"]);
+    cmd.assert()
+        .success()
+        .stdout(predicates::str::contains("factory dispatch resume"));
+}

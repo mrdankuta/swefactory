@@ -404,3 +404,11 @@ fn board_points_unseeded_folder_at_onboarding() {
         "seeded board must be unchanged"
     );
 }
+
+#[test]
+fn board_status_copy_is_plain_english() {
+    let labels = vec!["review".to_string()];
+    assert!(board_status_text(&labels, Some("review_failed")).contains("asked for changes"));
+    assert!(board_status_text(&labels, Some("implement_interrupted")).contains("paused"));
+    assert!(!board_status_text(&labels, Some("implement_interrupted")).contains("interrupted"));
+}

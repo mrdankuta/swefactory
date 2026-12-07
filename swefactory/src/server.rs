@@ -73,6 +73,7 @@ pub fn web_router() -> axum::Router {
             "/fragments/onboard",
             axum::routing::get(onboard_fragment_handler),
         )
+        .route("/onboard/idea", axum::routing::post(onboard_idea_handler))
         .route(
             "/onboard/approve",
             axum::routing::post(onboard_approve_handler),
@@ -171,5 +172,34 @@ pub fn cmd_ui(addr: &str, allow_remote: bool, json: bool, open: bool) -> i32 {
             eprintln!("{e}");
             1
         }
+    }
+}
+
+/// POST /onboard/idea: run the same `cmd_onboard` as
+/// `factory onboard --idea ...` (blocking work off the async runtime),
+/// then back to the screen, which shows the draft once it exists.
+pub async fn onboard_idea_handler(
+    axum::Form(form): axum::Form<OnboardIdeaForm>,
+) -> axum::response::Redirect {
+    let blank = |s: String| {
+        let t = s.trim().to_string();
+        (!t.is_empty()).then_some(t)
+    };
+    let opts = OnboardOpts {
+        plain: true,
+        repo: blank(form.repo),
+        new: blank(form.new),
+        visibility: None,
+        idea: blank(form.idea),
+        approve: false,
+        change: None,
+    };
+    let code = tokio::task::spawn_blocking(move || cmd_onboard(false, opts))
+        .await
+        .unwrap_or(1);
+    if code == 0 {
+        axum::response::Redirect::to("/onboard")
+    } else {
+        axum::response::Redirect::to("/onboard?failed=1")
     }
 }

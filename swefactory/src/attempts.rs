@@ -1010,7 +1010,7 @@ pub(crate) fn cmd_dispatch_ticket(
     // worktree exists. The refusal itself is a logged failed attempt.
     if let Some(s) = spec {
         if let Err(e) = dispatch_verify_spec(s) {
-            println!("dispatch: #{ticket} spec #{s} freeze mismatch — needs re-freeze");
+            println!("dispatch: #{ticket} spec #{s} freeze mismatch — needs re-freeze (run `factory freeze {s}`; if #{s} is not a spec, fix the ticket's Parent link)");
             append_log(&log_path, &format!("spec gate refused: {e}\n"));
             let (id, _) = push_attempt_row(
                 shared,

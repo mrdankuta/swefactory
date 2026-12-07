@@ -715,11 +715,26 @@ pub fn onboard_empty_sentence() -> &'static str {
 /// `data-tickets`, the decision forms (`data-approve-form` +
 /// `data-change-form`) while unapproved, and the frozen version
 /// (`data-approved`) with the board handoff (`data-board-link`) after.
+/// The web front door's first step: describe the idea (and optionally the
+/// repo). Posts to `/onboard/idea`, which calls the same `cmd_onboard` the
+/// CLI does — no second implementation of the state machine.
+pub fn onboard_idea_form_html() -> String {
+    "<form method=\"post\" action=\"/onboard/idea\" data-idea-form>\
+<label for=\"idea\">What do you want to build?</label>\
+<textarea id=\"idea\" name=\"idea\" rows=\"4\" cols=\"60\" required placeholder=\"A few plain sentences about the thing you want.\"></textarea>\
+<details><summary>Which GitHub repo? (optional)</summary>\
+<label for=\"repo\">Existing repo (owner/name)</label><input id=\"repo\" name=\"repo\" placeholder=\"owner/name\">\
+<label for=\"new\">or a new private repo name</label><input id=\"new\" name=\"new\" placeholder=\"my-new-project\"></details>\
+<button type=\"submit\">Draft my plan</button></form>"
+        .to_string()
+}
+
 pub fn onboard_fragment_html(draft: Option<&OnboardDraft>) -> String {
     let Some(d) = draft else {
         return format!(
-            "<section data-onboard><p data-onboard-empty>{}</p></section>",
-            onboard_empty_sentence()
+            "<section data-onboard><p data-onboard-empty>{}</p>{}</section>",
+            onboard_empty_sentence(),
+            onboard_idea_form_html()
         );
     };
     let mut html = format!("<section data-onboard data-draft=\"{}\">", d.version);
@@ -786,8 +801,23 @@ setInterval(function(){{fetch(url).then(function(r){{return r.text();}}).then(fu
 }
 
 /// GET /onboard: the draft screen. Read-only observer.
-pub async fn onboard_page_handler() -> axum::response::Html<String> {
-    axum::response::Html(onboard_page_html(onboard_current_draft().as_ref()))
+pub async fn onboard_page_handler(
+    axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> axum::response::Html<String> {
+    let page = onboard_page_html(onboard_current_draft().as_ref());
+    if q.contains_key("failed") {
+        return axum::response::Html(page.replacen(
+            "<main>",
+            &format!("<main>{}", onboard_failed_notice_html()),
+            1,
+        ));
+    }
+    axum::response::Html(page)
+}
+
+/// Shown after a form submit whose onboard run did not finish.
+pub fn onboard_failed_notice_html() -> String {
+    "<p data-onboard-failed style=\"background:#fdecea;border:1px solid #e5a29a;border-radius:10px;padding:12px 16px\">That did not finish. Run <code>factory onboard --plain</code> in a terminal to see exactly why (GitHub sign-in is the usual cause), then try again.</p>".to_string()
 }
 
 /// GET /fragments/onboard: the polling unit. Read-only observer.
@@ -815,6 +845,16 @@ pub async fn onboard_change_handler(
 ) -> axum::response::Redirect {
     let _ = onboard_apply_change(&form.change);
     axum::response::Redirect::to("/onboard")
+}
+
+/// Idea form for POST /onboard/idea.
+#[derive(Debug, serde::Deserialize)]
+pub struct OnboardIdeaForm {
+    pub idea: String,
+    #[serde(default)]
+    pub repo: String,
+    #[serde(default)]
+    pub new: String,
 }
 
 /// `factory onboard`: drive install → auth → repo → ready, resuming from

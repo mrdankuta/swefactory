@@ -230,7 +230,7 @@ pub fn dispatcher_fragment_html(data: &DispatcherData) -> String {
     // carries, with the same bounds and default. A change applies from
     // the next pass with no restart.
     html.push_str(&format!(
-        "<section data-concurrency><p data-concurrency-level=\"{}\">Worker slots: {} concurrent (bounds {}-{}`).</p>\
+        "<section data-concurrency><p data-concurrency-level=\"{}\">Worker slots: {} concurrent (bounds {}-{}).</p>\
         <p data-concurrency-source>Source: {}.</p>\
         <form method=\"post\" action=\"/dispatch/concurrency\" data-concurrency-form>\
         <label for=\"concurrency-level\">Worker slots ({}-{})</label>\
