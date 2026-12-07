@@ -710,3 +710,121 @@ fn release_never_touches_dev_or_deletes() {
     }
     let _ = &h.root;
 }
+
+// Ticket #148: release merge must target the reviewed branch, never a
+// stale ledger branch, and dispatcher artifacts never enter the train.
+fn commit_branch(h: &Harness, branch: &str, file: &str, body: &str) {
+    git_run(&h.repo, &["checkout", "-qb", branch]);
+    fs::write(h.repo.join(file), body).unwrap();
+    git_run(&h.repo, &["add", "-A"]);
+    git_run(&h.repo, &["commit", "-qm", &format!("work on {branch}")]);
+    git_run(&h.repo, &["checkout", "-q", "dev"]);
+}
+
+#[test]
+fn release_merge_targets_reviewed_branch_not_newer_stale_ledger_branch() {
+    let h = setup("stale-ledger");
+    release_cmd(&h, &["release", "start", "beta"])
+        .assert()
+        .success();
+    let train = open_train_branch(&h);
+    commit_branch(
+        &h,
+        "factory/T138-ticket-detail",
+        "reviewed.txt",
+        "reviewed\n",
+    );
+    commit_branch(&h, "factory/T138-loop-abandoned", "stale.txt", "stale\n");
+    fs::create_dir_all(&h.state).unwrap();
+    // Attempt 1 was reviewed and accepted; attempt 2 (newer id) is the
+    // abandoned loop branch that never reached review_done.
+    fs::write(
+        h.state.join("dispatch.json"),
+        format!(
+            r#"{{"attempts":[
+{{"id":1,"ticket":138,"attempt_no":1,"base_commit":"b","head_commit":"h","branch":"factory/T138-ticket-detail","worktree":"","status":"review_done","exit_code":0,"log_path":"","started_at":"s","finished_at":"f","train_branch":"{train}"}},
+{{"id":2,"ticket":138,"attempt_no":2,"base_commit":"b","head_commit":"h","branch":"factory/T138-loop-abandoned","worktree":"","status":"impl_failed","exit_code":1,"log_path":"","started_at":"s","finished_at":"f","train_branch":"{train}"}}]}}"#
+        ),
+    )
+    .unwrap();
+
+    release_cmd(&h, &["release", "merge", "138"])
+        .assert()
+        .success()
+        .stdout(predicates::str::contains("#138 merged"));
+    let twt = h.state.join("train-worktree");
+    assert!(
+        twt.join("reviewed.txt").exists(),
+        "reviewed work must be on the train"
+    );
+    assert!(
+        !twt.join("stale.txt").exists(),
+        "stale ledger branch must never merge"
+    );
+}
+
+#[test]
+fn release_merge_without_reviewed_attempt_warns_about_ledger_fallback() {
+    let h = setup("fallback-warn");
+    release_cmd(&h, &["release", "start", "beta"])
+        .assert()
+        .success();
+    let train = open_train_branch(&h);
+    commit_branch(&h, "factory/T11-widget", "w11.txt", "eleven\n");
+    fs::create_dir_all(&h.state).unwrap();
+    fs::write(
+        h.state.join("dispatch.json"),
+        format!(
+            r#"{{"attempts":[{{"id":1,"ticket":11,"attempt_no":1,"base_commit":"b","head_commit":"h","branch":"factory/T11-widget","worktree":"","status":"impl_done","exit_code":0,"log_path":"","started_at":"s","finished_at":"f","train_branch":"{train}"}}]}}"#
+        ),
+    )
+    .unwrap();
+    release_cmd(&h, &["release", "merge", "11"])
+        .assert()
+        .success()
+        .stderr(predicates::str::contains("no reviewed attempt"));
+}
+
+#[test]
+fn release_merge_strips_dispatcher_artifacts_and_records_it() {
+    let h = setup("strip-artifacts");
+    release_cmd(&h, &["release", "start", "beta"])
+        .assert()
+        .success();
+    let train = open_train_branch(&h);
+    git_run(&h.repo, &["checkout", "-qb", "factory/T12-work"]);
+    fs::write(h.repo.join("real.txt"), "real\n").unwrap();
+    fs::write(h.repo.join("HANDOFF.md"), "wip\n").unwrap();
+    fs::write(h.repo.join(".factory-brief.md"), "brief\n").unwrap();
+    git_run(&h.repo, &["add", "-A"]);
+    git_run(&h.repo, &["commit", "-qm", "feat(T12): work + artifacts"]);
+    git_run(&h.repo, &["checkout", "-q", "dev"]);
+    fs::create_dir_all(&h.state).unwrap();
+    fs::write(
+        h.state.join("dispatch.json"),
+        format!(
+            r#"{{"attempts":[{{"id":1,"ticket":12,"attempt_no":1,"base_commit":"b","head_commit":"h","branch":"factory/T12-work","worktree":"","status":"review_done","exit_code":0,"log_path":"","started_at":"s","finished_at":"f","train_branch":"{train}"}}]}}"#
+        ),
+    )
+    .unwrap();
+    release_cmd(&h, &["release", "merge", "12"])
+        .assert()
+        .success();
+    let twt = h.state.join("train-worktree");
+    assert!(twt.join("real.txt").exists());
+    assert!(
+        !twt.join("HANDOFF.md").exists(),
+        "HANDOFF.md must not enter the train"
+    );
+    assert!(!twt.join(".factory-brief.md").exists());
+    let log = std::process::Command::new("/usr/bin/git")
+        .args(["log", "-1", "--format=%B"])
+        .current_dir(&twt)
+        .output()
+        .unwrap();
+    let msg = String::from_utf8_lossy(&log.stdout);
+    assert!(
+        msg.contains("HANDOFF.md") && msg.contains("Stripped"),
+        "strip must be recorded: {msg}"
+    );
+}

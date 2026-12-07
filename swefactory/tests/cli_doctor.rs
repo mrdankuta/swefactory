@@ -48,6 +48,10 @@ if [ "$1" = "config" ] && [ "$2" = "user.email" ]; then
   if [ "$FIXTURE_GIT_IDENTITY" = "fail" ]; then exit 1; fi
   echo "test@example.com"; exit 0
 fi
+if [ "$1" = "remote" ]; then
+  if [ "$FIXTURE_GIT_REMOTE" = "none" ]; then exit 0; fi
+  echo "origin"; exit 0
+fi
 if [ "$1" = "worktree" ] && [ "$2" = "prune" ] && [ "$3" = "-n" ]; then
   if [ -n "$STALE_MARKER" ] && [ -f "$STALE_MARKER" ]; then
     echo "Removing worktrees/wt1: gitdir file points to non-existent location"
@@ -247,6 +251,25 @@ fn doctor_repo_inaccessible_fails() {
         Sandbox::text(&out).contains("gh-repo-access"),
         "must name gh-repo-access, got:\n{}",
         Sandbox::text(&out)
+    );
+}
+
+// First-run: a project with no GitHub remote yet is guidance, not a failure.
+#[test]
+fn doctor_no_remote_yet_is_a_note_not_a_failure() {
+    let sb = Sandbox::healthy("no-remote");
+    let out = sb.output(
+        false,
+        &[("FIXTURE_GH_REPO", "fail"), ("FIXTURE_GIT_REMOTE", "none")],
+    );
+    let text = Sandbox::text(&out);
+    assert!(
+        out.status.success(),
+        "no remote must not block, got:\n{text}"
+    );
+    assert!(
+        text.contains("No GitHub remote yet") && text.contains("gh repo create"),
+        "must say what to do, got:\n{text}"
     );
 }
 

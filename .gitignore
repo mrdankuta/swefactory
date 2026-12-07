@@ -8,3 +8,6 @@ factory/.state/
 # Tauri dev-provisioned sidecar binaries (ticket #156): the real hc is
 # staged here by shell/src-tauri/build.rs, never committed.
 shell/src-tauri/bin/
+shell/src-tauri/target/
+shell/src-tauri/gen/
+shell/src-tauri/Cargo.lock
