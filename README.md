@@ -13,7 +13,8 @@ attachable terminals (local or on remote builders).
 ## Layout
 
 * `swefactory/` — the product: CLI + library, embedded templates,
-  integration tests. See `swefactory/README.md` for commands.
+  integration tests. See `swefactory/README.md` for commands and
+  `docs/architecture.md` for the module map of `swefactory/src/`.
 * `swefactory/templates/` — prompts, skills, check adapters, issue
   templates, and herdr-core agent-role templates, all baked into the
   binary at compile time.

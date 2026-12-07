@@ -99,7 +99,7 @@ fn fn_body<'a>(src: &'a str, name: &str) -> &'a str {
 
 #[test]
 fn polling_is_read_only() {
-    let src = include_str!("../src/lib.rs");
+    let src = include_str!("../src/desktop.rs");
     let feed_body = fn_body(src, "desktop_board_feed");
     assert!(
         feed_body.contains("desktop_fetch_board_issues"),

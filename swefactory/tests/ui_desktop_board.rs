@@ -97,7 +97,7 @@ fn stale_feed_re_serves_cache_with_banner() {
 
 #[test]
 fn fetch_is_read_only_issue_list() {
-    let src = include_str!("../src/lib.rs");
+    let src = include_str!("../src/desktop.rs");
     let i = src
         .find("pub fn desktop_fetch_board_issues")
         .expect("fetch fn exists");

@@ -1083,22 +1083,27 @@ fn no_api_client_dependency_for_dispatch() {
             "Cargo.toml must not gain {banned} for dispatch"
         );
     }
-    let src =
-        fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs")).unwrap();
-    let serve_at = src
-        .find("pub fn web_serve")
-        .expect("UI serve path owns the runtime");
+    // The crate is split into modules: the UI serve path is `server.rs`
+    // (router + `web_serve`) and `streams.rs` (its SSE producers). `tokio::`
+    // may appear only in those two files; dispatch stays shell-out only.
+    let src_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut users = 0;
-    let mut offset = 0;
-    for line in src.lines() {
-        if line.contains("tokio::") {
-            users += 1;
-            assert!(
-                offset >= serve_at,
-                "tokio must stay inside the UI serve path; dispatch stays shell-out only"
-            );
+    for entry in fs::read_dir(&src_dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+            continue;
         }
-        offset += line.len() + 1;
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let src = fs::read_to_string(&path).unwrap();
+        for line in src.lines() {
+            if line.contains("tokio::") {
+                users += 1;
+                assert!(
+                    name == "server.rs" || name == "streams.rs",
+                    "tokio must stay inside the UI serve path (server.rs, streams.rs); dispatch stays shell-out only — found in {name}"
+                );
+            }
+        }
     }
     assert!(
         users > 0,
