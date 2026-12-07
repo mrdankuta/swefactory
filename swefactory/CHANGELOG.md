@@ -5,6 +5,52 @@ file when generating release notes for each tagged release.
 
 ## [Unreleased]
 
+## 0.1.0-rc.13 — trust fixes, first-run, web UI as front door
+
+### Trust fixes
+
+- `land` refuses to land a train whose members' branches never merged
+  (#147): every member tip must be an ancestor of the train head, naming each
+  unshipped member; members merged and then changed are caught by the same
+  check; `release status` flags them as `UNMERGED`.
+- `release merge` targets the reviewed branch (#148): the newest `review_done`
+  attempt wins over a newer stale ledger row, with a loud warning when it must
+  fall back; `HANDOFF.md` / `.factory-brief.md` / `.factory-prompt.md` are
+  stripped from train merges and the strip is recorded in the merge commit.
+
+### First-run experience
+
+- `init` creates the state directory and an empty dispatch ledger, so `status`
+  and `doctor` work straight after it.
+- Bare `factory` prints a "start here" screen naming the next step; top-level
+  `--help` shows one-line command summaries (full text under `<cmd> --help`).
+- `doctor` treats "no GitHub remote yet" as a note with the fix command, not a
+  failure (a remote `gh` cannot read still fails).
+
+### Web UI is the front door
+
+- `factory ui` opens the browser in an interactive terminal (`--no-open` to
+  skip); an unseeded folder's board shows a start-here banner linking
+  `/onboard`. The Tauri shell is parked (issues #149, #157).
+- `/onboard` can start from the page: an idea form (optional repo) drives the
+  same `cmd_onboard` as the CLI, with a plain failure notice.
+- Board: all columns fit at laptop widths; status copy is plain English
+  ("the reviewer asked for changes", "paused and can resume").
+
+### Dispatch and doctor hints
+
+- A halted loop says `factory dispatch resume`; a spec-gate refusal says how
+  to fix it; `dispatch status` explains `review_failed` / `impl_failed`.
+- `doctor` treats a missing `hc` as an optional note, not a failure (#143, ADR-0001
+  amendment): default dispatch never needs it; `--persistent-terminal` still
+  fails loudly without it.
+
+### Internal
+
+- `swefactory/src/lib.rs` (22k lines) is split into 33 area modules with
+  `lib.rs` as the module map; behavior unchanged, `factory_lib::` paths
+  unchanged. See `docs/architecture.md`.
+
 ## 0.1.0-rc.12 — desktop client backend + compilable Tauri shell
 
 ### Desktop client backend (spec #135, tickets #136–#142)

@@ -361,22 +361,24 @@ fn doctor_unreachable_runner_fails() {
     );
 }
 
+// #143 decision: a missing `hc` is a note, not a failure — default dispatch
+// never needs it; `--persistent-terminal` still refuses loudly without it.
 #[test]
-fn doctor_missing_agent_runtime_fails_naming_fix() {
+fn doctor_missing_agent_runtime_is_an_optional_note_naming_the_fix() {
     let sb = Sandbox::healthy("no-hc");
     let mut cmd = sb.cmd(false);
     cmd.env("FACTORY_HC_BIN", "/nonexistent/hc-fixture");
     let out = cmd.output().unwrap();
 
-    assert!(!out.status.success());
+    assert!(out.status.success(), "optional hc must not block doctor");
     let text = Sandbox::text(&out);
     assert!(
-        text.contains("agent-runtime"),
-        "must name agent-runtime, got:\n{text}"
+        text.contains("agent-runtime") && text.contains("Optional"),
+        "must name agent-runtime as optional, got:\n{text}"
     );
     assert!(
-        text.contains("herdr.dev/core") || text.contains("FACTORY_HC_BIN"),
-        "must name the fix, got:\n{text}"
+        text.contains("herdr.dev/core") && text.contains("--persistent-terminal"),
+        "must say what it unlocks and how to get it, got:\n{text}"
     );
 }
 

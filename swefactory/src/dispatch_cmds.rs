@@ -42,7 +42,9 @@ pub fn cmd_dispatch_once(
     // already converted any in-flight attempt, so halting here is safe
     // and a later `dispatch resume` + pass resumes the same attempt.
     if state.join("STOP").is_file() {
-        println!("dispatch: STOP file present — exiting");
+        println!(
+            "dispatch: STOP file present — exiting (run `factory dispatch resume` to clear it)"
+        );
         if json {
             println!("{{\"stopped\":true,\"attempted\":0}}");
         }
@@ -442,7 +444,7 @@ pub fn cmd_dispatch_daemon(
             eprintln!("dispatch daemon: pass exited {code} — retrying in {interval}s");
         }
         if state.join("STOP").is_file() {
-            println!("dispatch: STOP file present — daemon halting");
+            println!("dispatch: STOP file present — daemon halting (run `factory dispatch resume` to clear it)");
             return 0;
         }
         if interval > 0 {
@@ -1478,6 +1480,7 @@ pub fn cmd_dispatch_status(json: bool, all: bool) -> i32 {
             }
         }
         print_paused_copy(ledger.attempts.iter().any(is_resumable));
+        print_status_legend(&ledger);
         println!();
         println!("== worktrees ==");
         print!("{worktrees}");
@@ -1750,4 +1753,21 @@ pub fn cmd_dispatch_abort(ticket_raw: &str, background: bool, json: bool) -> i32
         );
     }
     0
+}
+
+/// Plain-English legend for the statuses that read as errors but are not
+/// (a reviewer asking for changes is the system working). Printed only for
+/// statuses actually present in the ledger.
+fn print_status_legend(ledger: &DispatchLedger) {
+    let has = |st: &str| ledger.attempts.iter().any(|a| a.status == st);
+    if has("review_failed") {
+        println!(
+            "review_failed = the reviewer asked for changes (or the merge was blocked), not a crash; read why: factory log <ticket>"
+        );
+    }
+    if has("impl_failed") {
+        println!(
+            "impl_failed = the implement step did not finish (a spec-gate refusal shows up here too); read why: factory log <ticket>"
+        );
+    }
 }

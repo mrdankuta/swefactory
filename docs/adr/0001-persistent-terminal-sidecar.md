@@ -74,7 +74,8 @@ opt-in per pass).
 ## Consequences
 
 - `hc` is now a soft dependency with one hard edge: `factory doctor`
-  reports red (`agent-runtime`) when `hc` is missing. That ratchet is
+  reported red (`agent-runtime`) when `hc` was missing (softened — see the
+  2026-12-07 amendment below). That ratchet is
   intentional (sidecar direction) but pre-dates any user-facing need —
   if it bites before the execution path is default, soften to a
   warning in a follow-up ticket.
@@ -96,3 +97,15 @@ opt-in per pass).
 
 Any of these reopens the question as a new ticket with new
 measurements; this ADR is not a blanket approval for B.
+
+## Amendment 2026-12-07 (ticket #143): hc is optional in doctor
+
+Decision: `factory doctor`'s `agent-runtime` check no longer fails closed when
+`hc` is missing; it passes with a note naming what is unavailable
+(`dispatch once --persistent-terminal`, live peeks) and how to install it.
+Reason: the default dispatch path is the one-shot subprocess runner and never
+touches `hc`, so a red doctor blocked setups that intentionally have no
+sidecar (and every first-run user) for a feature they had not asked for. The
+hard edge stays where it belongs: `--persistent-terminal` still fails loudly
+when `hc` is missing or refuses, and `hc` that answers is still reported with
+its `HC_SESSION`. Covered by `doctor_missing_agent_runtime_is_an_optional_note_naming_the_fix`.

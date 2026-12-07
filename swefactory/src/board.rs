@@ -109,9 +109,12 @@ pub fn board_status_text(labels: &[String], attempt: Option<&str>) -> String {
             "impl_running" => format!("{base} An implement attempt is running."),
             "review_running" => format!("{base} A review attempt is running."),
             "impl_failed" => format!("{base} The last attempt failed during implement."),
-            "review_failed" => format!("{base} The last attempt failed review."),
+            "review_failed" => format!("{base} The reviewer asked for changes."),
             "review_done" | "impl_done" => {
                 format!("{base} The last attempt finished: {s}.")
+            }
+            other if other.ends_with("_interrupted") => {
+                format!("{base} The last attempt was paused and can resume.")
             }
             other => format!("{base} Last attempt: {other}."),
         },
@@ -425,7 +428,7 @@ label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px;color:#4a44
 details{margin:12px 0}\n\
 summary{cursor:pointer;color:#4a4438;font-weight:600}\n\
 [data-board-columns]{display:flex;gap:16px;overflow-x:auto;padding-bottom:16px;scroll-snap-type:x proximity}\n\
-[data-column]{flex:0 0 300px;scroll-snap-align:start;max-height:calc(100vh - 240px);overflow-y:auto;background:#fff;border:1px solid #e5e1d8;border-radius:12px;padding:12px;margin:0}\n\
+[data-column]{flex:1 0 220px;max-width:340px;scroll-snap-align:start;max-height:calc(100vh - 240px);overflow-y:auto;background:#fff;border:1px solid #e5e1d8;border-radius:12px;padding:12px;margin:0}\n\
 [data-column]>h2{margin:0 0 10px;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:#6b655a}\n\
 [data-card]{background:#fffdf8;border:1px solid #e5e1d8;border-left:4px solid #b9b2a4;border-radius:8px;padding:10px 12px;margin:0 0 10px}\n\
 [data-column=\"needs-you\"] [data-card]{border-left-color:#c2410c}\n\
@@ -433,7 +436,7 @@ summary{cursor:pointer;color:#4a4438;font-weight:600}\n\
 [data-column=\"done\"] [data-card]{border-left-color:#4d7c0f}\n\
 [data-column=\"running\"] [data-card]{border-left-color:#0284c7}\n\
 [data-card] h3{margin:0 0 6px;font-size:15px}\n\
-[data-card] [data-status]{display:inline-block;margin:0 0 6px;font-size:12px;font-weight:600;background:#f1ede4;border-radius:999px;padding:2px 10px;color:#4a4438}\n\
+[data-card] [data-status]{display:inline-block;margin:0 0 6px;font-size:12px;font-weight:600;background:#f1ede4;border-radius:10px;padding:3px 10px;color:#4a4438}\n\
 [data-card] [data-cost],[data-card] [data-changed]{margin:2px 0;font-size:13px;color:#6b655a}\n\
 [data-card] [data-detail-link]{display:inline-block;margin-top:8px;font-size:13px;font-weight:600;color:#3b6fd4;text-decoration:none}\n\
 [data-empty-column],[data-board-empty] p,[data-attempts-empty] p,[data-git-empty] p,[data-empty-tree],[data-no-train] p,[data-onboard-empty]{color:#8a8378;font-size:14px;font-style:italic}\n\
