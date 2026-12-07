@@ -468,14 +468,15 @@ pub fn doctor_checks() -> Vec<DoctorCheck> {
                 hc_session
             ),
         ),
-        None => doctor_fail(
+        // #143: `hc` is optional. Default dispatch is the one-shot subprocess
+        // path and never touches it; only `--persistent-terminal` needs it, and
+        // that flag still fails loudly when `hc` is missing.
+        None => doctor_pass(
             "agent-runtime",
             format!(
-                "Agent runtime `{}` not found or not responding — persistent-terminal dispatch is unavailable.",
+                "Optional agent runtime `{}` not found \u{2014} persistent terminals (`dispatch once --persistent-terminal`, live peeks) are unavailable; normal dispatch is unaffected. To enable them install herdr-core (https://herdr.dev/core) as `hc` (or point FACTORY_HC_BIN at it) and agree on one HC_SESSION for daemon, UI, and CLI.",
                 hc_bin()
             ),
-            "Install herdr-core (https://herdr.dev/core) on PATH as `hc` (or point FACTORY_HC_BIN at it); agree on one HC_SESSION for daemon, UI, and CLI — then re-run: factory doctor"
-                .to_string(),
         ),
     });
 

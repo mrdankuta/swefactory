@@ -32,6 +32,18 @@ file when generating release notes for each tagged release.
 - `factory ui` opens the browser in an interactive terminal (`--no-open` to
   skip); an unseeded folder's board shows a start-here banner linking
   `/onboard`. The Tauri shell is parked (issues #149, #157).
+- `/onboard` can start from the page: an idea form (optional repo) drives the
+  same `cmd_onboard` as the CLI, with a plain failure notice.
+- Board: all columns fit at laptop widths; status copy is plain English
+  ("the reviewer asked for changes", "paused and can resume").
+
+### Dispatch and doctor hints
+
+- A halted loop says `factory dispatch resume`; a spec-gate refusal says how
+  to fix it; `dispatch status` explains `review_failed` / `impl_failed`.
+- `doctor` treats a missing `hc` as an optional note, not a failure (#143, ADR-0001
+  amendment): default dispatch never needs it; `--persistent-terminal` still
+  fails loudly without it.
 
 ### Internal
 
