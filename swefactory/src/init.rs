@@ -1001,7 +1001,7 @@ pub fn run_init(
 
     let done = cmd;
     ins.say(&format!(
-        "factory {done} done ({stack}). Next: fill GLOSSARY.md, file epic issue, /plan."
+        "factory {done} done ({stack}). Next: run `factory ui` to open the board, then fill GLOSSARY.md, file an epic issue, /plan."
     ));
     ins.say(
         "init is idempotent and never overwrites existing files; delete a file to force refresh.",

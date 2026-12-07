@@ -1,3 +1,7 @@
+> **Status: parked.** The web UI (`factory ui`) is the front door; this shell
+> keeps compiling against `factory_lib` but receives no new features until that
+> decision is revisited (see issue #157).
+
 # Shell skeleton (ticket #150, spec #149)
 
 The Tauri desktop shell boots with its Rust backend calling

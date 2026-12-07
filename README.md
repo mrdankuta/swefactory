@@ -10,6 +10,21 @@ authority, the dispatch ledger is the audit trail, and an optional
 [herdr-core](https://herdr.dev/core) sidecar gives attempts persistent,
 attachable terminals (local or on remote builders).
 
+## Start here
+
+```sh
+factory init      # seed the project (creates state, prompts, skills, check adapter)
+factory ui        # the front door: opens the board in your browser
+```
+
+The local web UI (`factory ui`, localhost-only) is the front door: board,
+ticket detail, live dispatcher, git/files, train review and human land,
+plus `/onboard` for a brand-new folder. Bare `factory` tells you the one
+next step for the directory you are in, and `factory doctor` explains any
+missing prerequisite (a project with no GitHub remote yet is a note, not a
+failure). The Tauri desktop shell (`shell/`) is parked: it compiles and
+keeps its seams, but the web UI is where new work goes.
+
 ## Layout
 
 * `swefactory/` — the product: CLI + library, embedded templates,

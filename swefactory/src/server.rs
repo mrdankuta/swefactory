@@ -104,6 +104,28 @@ pub(crate) fn ui_addr_is_local(addr: &str) -> bool {
 /// Serve the board until interrupted. Blocks on a Tokio runtime created
 /// here so the sync `run()` CLI keeps one code path for binary + handlers.
 pub fn web_serve(addr: &str, allow_remote: bool) -> Result<(), String> {
+    web_serve_opts(addr, allow_remote, false)
+}
+
+/// Best-effort "open this URL in the user's browser". Never fails the
+/// server: a missing opener just means the user clicks the printed link.
+fn open_in_browser(url: &str) {
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let _ = Command::new(opener)
+        .arg(url)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+}
+
+/// `web_serve` plus the front-door behavior: when `open` is set and stdout
+/// is an interactive terminal, open the board in the browser once bound.
+pub fn web_serve_opts(addr: &str, allow_remote: bool, open: bool) -> Result<(), String> {
     if !allow_remote && !ui_addr_is_local(addr) {
         return Err(format!(
             "refusing non-localhost bind {addr}: pass --allow-remote to expose the factory UI explicitly"
@@ -119,6 +141,9 @@ pub fn web_serve(addr: &str, allow_remote: bool) -> Result<(), String> {
             .await
             .map_err(|e| format!("cannot bind {owned}: {e}"))?;
         println!("factory ui serving the board on http://{owned} (board at /)");
+        if open && std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+            open_in_browser(&format!("http://{owned}/"));
+        }
         axum::serve(listener, web_router())
             .await
             .map_err(|e| format!("factory ui failed: {e}"))
@@ -128,8 +153,8 @@ pub fn web_serve(addr: &str, allow_remote: bool) -> Result<(), String> {
 /// `factory ui` / `factory serve`: bind and serve the board. Exit 0 once
 /// the server stops cleanly; nonzero with a plain-English cause when the
 /// address is rejected or the listener cannot start.
-pub fn cmd_ui(addr: &str, allow_remote: bool, json: bool) -> i32 {
-    match web_serve(addr, allow_remote) {
+pub fn cmd_ui(addr: &str, allow_remote: bool, json: bool, open: bool) -> i32 {
+    match web_serve_opts(addr, allow_remote, open) {
         Ok(()) => {
             if json {
                 println!(

@@ -389,3 +389,18 @@ fn running_card_links_its_live_terminal() {
     let html = board_fragment_html(&cols);
     assert!(!html.contains("data-terminal"), "got:\n{html}");
 }
+
+// Web UI is the front door: an unseeded folder points at onboarding,
+// a seeded project's board is unchanged.
+#[test]
+fn board_points_unseeded_folder_at_onboarding() {
+    let page = factory_lib::board_page_html_for(&[], false);
+    assert!(page.contains("data-start-here") && page.contains("href=\"/onboard\""));
+    let seeded = factory_lib::board_page_html_for(&[], true);
+    assert!(!seeded.contains("data-start-here"));
+    assert_eq!(
+        seeded,
+        board_page_html(&[]),
+        "seeded board must be unchanged"
+    );
+}

@@ -526,8 +526,36 @@ pub fn board_page_html(columns: &[BoardColumn]) -> String {
     )
 }
 
+/// "Start here" banner for a folder that is not a factory project yet:
+/// the web UI is the front door, so the board points at onboarding
+/// instead of sitting empty. Empty when the project is initialised.
+pub fn start_here_banner_html(initialized: bool) -> String {
+    if initialized {
+        return String::new();
+    }
+    "<p data-start-here style=\"background:#fff7e6;border:1px solid #e5c98a;border-radius:10px;padding:12px 16px\">\
+     <strong>This folder is not a factory project yet.</strong> \
+     <a href=\"/onboard\">Start here: set it up</a> \
+     (or run <code>factory init</code> in a terminal).</p>"
+        .to_string()
+}
+
+/// Board page with the start-here banner when the project is not seeded.
+pub fn board_page_html_for(columns: &[BoardColumn], initialized: bool) -> String {
+    let page = board_page_html(columns);
+    let banner = start_here_banner_html(initialized);
+    if banner.is_empty() {
+        return page;
+    }
+    page.replacen("<main>", &format!("<main>{banner}"), 1)
+}
+
 pub(crate) async fn board_page_handler() -> axum::response::Html<String> {
-    axum::response::Html(board_page_html(&board_data()))
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    axum::response::Html(board_page_html_for(
+        &board_data(),
+        project_initialized(&cwd),
+    ))
 }
 
 pub(crate) async fn board_fragment_handler() -> axum::response::Html<String> {

@@ -269,6 +269,14 @@ pub fn doctor_checks() -> Vec<DoctorCheck> {
                     .unwrap_or_else(|| "repo view works".to_string())
             ),
         ),
+        // A brand-new local project has no remote yet: that is setup, not
+        // breakage. Only a repo that HAS a remote gh cannot read is a failure.
+        None if probe_stdout(&git_bin(), &["remote"]).is_some_and(|r| r.trim().is_empty()) => {
+            doctor_pass(
+                "gh-repo-access",
+                "No GitHub remote yet — fine for a local-only start. Dispatch and issue commands need one: run `gh repo create --source . --private --push` when you are ready.".to_string(),
+            )
+        }
         None => doctor_fail(
             "gh-repo-access",
             "Cannot read this repo through gh — wrong directory, no access, or login expired."

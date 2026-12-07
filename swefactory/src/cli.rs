@@ -294,6 +294,9 @@ pub enum Commands {
         /// Allow binding a non-localhost address (explicit exposure).
         #[arg(long)]
         allow_remote: bool,
+        /// Do not open the browser (it opens by default in an interactive terminal).
+        #[arg(long)]
+        no_open: bool,
     },
     /// Alias for `ui` (headless use): serves the same board app.
     Serve {
@@ -741,11 +744,17 @@ pub(crate) fn parse_cli() -> Cli {
     Cli::from_arg_matches_mut(&mut matches).unwrap_or_else(|e| e.exit())
 }
 
+/// True when `dir` carries any factory project file (same presence rule
+/// as `status`).
+pub fn project_initialized(dir: &Path) -> bool {
+    STATUS_PROJECT_FILES.iter().any(|f| dir.join(f).exists())
+}
+
 /// `factory` with no subcommand: a calm, read-only "start here" screen
 /// naming the one next step for this directory. Never fails, never writes.
 pub fn cmd_home(json: bool) -> i32 {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let initialized = STATUS_PROJECT_FILES.iter().any(|f| cwd.join(f).exists());
+    let initialized = project_initialized(&cwd);
     let has_ledger = ledger_path(&dispatch_state_dir()).is_file();
     let (next, why) = if !initialized {
         (
@@ -760,7 +769,7 @@ pub fn cmd_home(json: bool) -> i32 {
     } else {
         (
             "factory ui",
-            "open the board; `factory status` gives the same picture in the terminal",
+            "open the board in your browser; `factory status` gives the same picture in the terminal",
         )
     };
     let core = [
@@ -991,12 +1000,16 @@ pub fn run() -> i32 {
             ReleaseAction::Abandon => cmd_release_abandon(cli.json),
         },
         Commands::Land { dry_run, train } => cmd_land(cli.json, dry_run, train),
-        Commands::Ui { addr, allow_remote } => cmd_ui(&addr, allow_remote, cli.json),
+        Commands::Ui {
+            addr,
+            allow_remote,
+            no_open,
+        } => cmd_ui(&addr, allow_remote, cli.json, !no_open),
         Commands::Watch {
             interval,
             streams_url,
         } => cmd_watch(cli.json, interval, streams_url.as_deref()),
-        Commands::Serve { addr, allow_remote } => cmd_ui(&addr, allow_remote, cli.json),
+        Commands::Serve { addr, allow_remote } => cmd_ui(&addr, allow_remote, cli.json, false),
         Commands::Onboard {
             plain,
             repo,
